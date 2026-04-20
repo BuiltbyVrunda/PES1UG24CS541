@@ -1,280 +1,29 @@
-# Building PES-VCS — A Version Control System from Scratch
+# PES-VCS: A Version Control System from Scratch
 
-**Objective:** Build a local version control system that tracks file changes, stores snapshots efficiently, and supports commit history. Every component maps directly to operating system and filesystem concepts.
-
-**Platform:** Ubuntu 22.04
-
----
-
-## Getting Started
-
-### Prerequisites
-
-```bash
-sudo apt update && sudo apt install -y gcc build-essential libssl-dev
-```
-
-### Using This Repository
-
-This is a **template repository**. Do **not** fork it.
-
-1. Click **"Use this template"** → **"Create a new repository"** on GitHub
-2. Name your repository (e.g., `SRN-pes-vcs`) and set it to **public**. Replace `SRN` with your actual SRN, e.g., `PESXUG24CSYYY-pes-vcs`
-3. Clone this repository to your local machine and do all your lab work inside this directory.
-4.  **Important:** Remember to commit frequently as you progress. You are required to have a minimum of 5 detailed commits per phase. Refer to [Submission Requirements](#submission-requirements) for more details.
-5. Clone your new repository and start working
-
-The repository contains skeleton source files with `// TODO` markers where you need to write code. Functions marked `// PROVIDED` are complete — do not modify them.
-
-### Building
-
-```bash
-make          # Build the pes binary
-make all      # Build pes + test binaries
-make clean    # Remove all build artifacts
-```
-
-### Author Configuration
-
-PES-VCS reads the author name from the `PES_AUTHOR` environment variable:
-
-```bash
-export PES_AUTHOR="Your Name <PESXUG24CS042>"
-```
-
-If unset, it defaults to `"PES User <pes@localhost>"`.
-
-### File Inventory
-
-| File               | Role                                 | Your Task                                          |
-| ------------------ | ------------------------------------ | -------------------------------------------------- |
-| `pes.h`            | Core data structures and constants   | Do not modify                                      |
-| `object.c`         | Content-addressable object store     | Implement `object_write`, `object_read`            |
-| `tree.h`           | Tree object interface                | Do not modify                                      |
-| `tree.c`           | Tree serialization and construction  | Implement `tree_from_index`                        |
-| `index.h`          | Staging area interface               | Do not modify                                      |
-| `index.c`          | Staging area (text-based index file) | Implement `index_load`, `index_save`, `index_add`  |
-| `commit.h`         | Commit object interface              | Do not modify                                      |
-| `commit.c`         | Commit creation and history          | Implement `commit_create`                          |
-| `pes.c`            | CLI entry point and command dispatch | Do not modify                                      |
-| `test_objects.c`   | Phase 1 test program                 | Do not modify                                      |
-| `test_tree.c`      | Phase 2 test program                 | Do not modify                                      |
-| `test_sequence.sh` | End-to-end integration test          | Do not modify                                      |
-| `Makefile`         | Build system                         | Do not modify                                      |
+**Name:** Vrunda.C  
+**SRN:** PES1UG24CS541  
+**Course:** Operating Systems / Systems Programming  
+**Platform:** Ubuntu 22.04 (ARM64)
 
 ---
 
-## Understanding Git: What You're Building
+## Table of Contents
 
-Before writing code, understand how Git works under the hood. Git is a content-addressable filesystem with a few clever data structures on top. Everything in this lab is based on Git's real design.
-
-### The Big Picture
-
-When you run `git commit`, Git doesn't store "changes" or "diffs." It stores **complete snapshots** of your entire project. Git uses two tricks to make this efficient:
-
-1. **Content-addressable storage:** Every file is stored by the SHA hash of its contents. Same content = same hash = stored only once.
-2. **Tree structures:** Directories are stored as "tree" objects that point to file contents, so unchanged files are just pointers to existing data.
-
-```
-Your project at commit A:          Your project at commit B:
-                                   (only README changed)
-
-    root/                              root/
-    ├── README.md  ─────┐              ├── README.md  ─────┐
-    ├── src/            │              ├── src/            │
-    │   └── main.c ─────┼─┐            │   └── main.c ─────┼─┐
-    └── Makefile ───────┼─┼─┐          └── Makefile ───────┼─┼─┐
-                        │ │ │                              │ │ │
-                        ▼ ▼ ▼                              ▼ ▼ ▼
-    Object Store:       ┌─────────────────────────────────────────────┐
-                        │  a1b2c3 (README v1)    ← only this is new   │
-                        │  d4e5f6 (README v2)                         │
-                        │  789abc (main.c)       ← shared by both!    │
-                        │  fedcba (Makefile)     ← shared by both!    │
-                        └─────────────────────────────────────────────┘
-```
-
-### The Three Object Types
-
-#### 1. Blob (Binary Large Object)
-
-A blob is just file contents. No filename, no permissions — just the raw bytes.
-
-```
-blob 16\0Hello, World!\n
-     ↑    ↑
-     │    └── The actual file content
-     └─────── Size in bytes
-```
-
-The blob is stored at a path determined by its SHA-256 hash. If two files have identical contents, they share one blob.
-
-#### 2. Tree
-
-A tree represents a directory. It's a list of entries, each pointing to a blob (file) or another tree (subdirectory).
-
-```
-100644 blob a1b2c3d4... README.md
-100755 blob e5f6a7b8... build.sh        ← executable file
-040000 tree 9c0d1e2f... src             ← subdirectory
-       ↑    ↑           ↑
-       │    │           └── name
-       │    └── hash of the object
-       └─────── mode (permissions + type)
-```
-
-Mode values:
-- `100644` — regular file, not executable
-- `100755` — regular file, executable
-- `040000` — directory (tree)
-
-#### 3. Commit
-
-A commit ties everything together. It points to a tree (the project snapshot) and contains metadata.
-
-```
-tree 9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d
-parent a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0
-author Alice <alice@example.com> 1699900000
-committer Alice <alice@example.com> 1699900000
-
-Add new feature
-```
-
-The parent pointer creates a linked list of history:
-
-```
-    C3 ──────► C2 ──────► C1 ──────► (no parent)
-    │          │          │
-    ▼          ▼          ▼
-  Tree3      Tree2      Tree1
-```
-
-### How Objects Connect
-
-```
-                    ┌─────────────────────────────────┐
-                    │           COMMIT                │
-                    │  tree: 7a3f...                  │
-                    │  parent: 4b2e...                │
-                    │  author: Alice                  │
-                    │  message: "Add feature"         │
-                    └─────────────┬───────────────────┘
-                                  │
-                                  ▼
-                    ┌─────────────────────────────────┐
-                    │         TREE (root)             │
-                    │  100644 blob f1a2... README.md  │
-                    │  040000 tree 8b3c... src        │
-                    │  100644 blob 9d4e... Makefile   │
-                    └──────┬──────────┬───────────────┘
-                           │          │
-              ┌────────────┘          └────────────┐
-              ▼                                    ▼
-┌─────────────────────────┐          ┌─────────────────────────┐
-│      TREE (src)         │          │     BLOB (README.md)    │
-│ 100644 blob a5f6 main.c │          │  # My Project           │
-└───────────┬─────────────┘          └─────────────────────────┘
-            ▼
-       ┌────────┐
-       │ BLOB   │
-       │main.c  │
-       └────────┘
-```
-
-### References and HEAD
-
-References are files that map human-readable names to commit hashes:
-
-```
-.pes/
-├── HEAD                    # "ref: refs/heads/main"
-└── refs/
-    └── heads/
-        └── main            # Contains: a1b2c3d4e5f6...
-```
-
-**HEAD** points to a branch name. The branch file contains the latest commit hash. When you commit:
-
-1. Git creates the new commit object (pointing to parent)
-2. Updates the branch file to contain the new commit's hash
-3. HEAD still points to the branch, so it "follows" automatically
-
-```
-Before commit:                    After commit:
-
-HEAD ─► main ─► C2 ─► C1         HEAD ─► main ─► C3 ─► C2 ─► C1
-```
-
-### The Index (Staging Area)
-
-The index is the "preparation area" for the next commit. It tracks which files are staged.
-
-```
-Working Directory          Index               Repository (HEAD)
-─────────────────         ─────────           ─────────────────
-README.md (modified) ──── pes add ──► README.md (staged)
-src/main.c                            src/main.c          ──► Last commit's
-Makefile                               Makefile                snapshot
-```
-
-The workflow:
-
-1. `pes add file.txt` → computes blob hash, stores blob, updates index
-2. `pes commit -m "msg"` → builds tree from index, creates commit, updates branch ref
-
-### Content-Addressable Storage
-
-Objects are named by their content's hash:
-
-```python
-# Pseudocode
-def store_object(content):
-    hash = sha256(content)
-    path = f".pes/objects/{hash[0:2]}/{hash[2:]}"
-    write_file(path, content)
-    return hash
-```
-
-This gives us:
-- **Deduplication:** Identical files stored once
-- **Integrity:** Hash verifies data isn't corrupted
-- **Immutability:** Changing content = different hash = different object
-
-Objects are sharded by the first two hex characters to avoid huge directories:
-
-```
-.pes/objects/
-├── 2f/
-│   └── 8a3b5c7d9e...
-├── a1/
-│   ├── 9c4e6f8a0b...
-│   └── b2d4f6a8c0...
-└── ff/
-    └── 1234567890...
-```
-
-### Exploring a Real Git Repository
-
-You can inspect Git's internals yourself:
-
-```bash
-mkdir test-repo && cd test-repo && git init
-echo "Hello" > hello.txt
-git add hello.txt && git commit -m "First commit"
-
-find .git/objects -type f          # See stored objects
-git cat-file -t <hash>            # Show type: blob, tree, or commit
-git cat-file -p <hash>            # Show contents
-cat .git/HEAD                     # See what HEAD points to
-cat .git/refs/heads/main          # See branch pointer
-```
+1. [Project Overview](#project-overview)
+2. [Phase 1 — Object Storage](#phase-1--object-storage)
+3. [Phase 2 — Tree Objects](#phase-2--tree-objects)
+4. [Phase 3 — The Index (Staging Area)](#phase-3--the-index-staging-area)
+5. [Phase 4 — Commits and History](#phase-4--commits-and-history)
+6. [Final Integration Test](#final-integration-test)
+7. [Analysis Questions — Phase 5 & 6](#analysis-questions--phase-5--6)
 
 ---
 
-## What You'll Build
+## Project Overview
 
-PES-VCS implements five commands across four phases:
+PES-VCS is a local version control system built from scratch in C, modelled directly on Git's internal design. It implements content-addressable object storage, a staging area (index), tree snapshots, and a linked commit history — all persisted to disk under a `.pes/` directory.
+
+The five commands implemented are:
 
 ```
 pes init              Create .pes/ repository structure
@@ -284,319 +33,310 @@ pes commit -m <msg>   Create commit from staged files
 pes log               Walk and display commit history
 ```
 
-The `.pes/` directory structure:
+---
 
-```
-my_project/
-├── .pes/
-│   ├── objects/          # Content-addressable blob/tree/commit storage
-│   │   ├── 2f/
-│   │   │   └── 8a3b...   # Sharded by first 2 hex chars of hash
-│   │   └── a1/
-│   │       └── 9c4e...
-│   ├── refs/
-│   │   └── heads/
-│   │       └── main      # Branch pointer (file containing commit hash)
-│   ├── index             # Staging area (text file)
-│   └── HEAD              # Current branch reference
-└── (working directory files)
-```
+## Phase 1 — Object Storage
 
-### Architecture Overview
+**Concepts:** Content-addressable storage, directory sharding, atomic writes, SHA-256 hashing for integrity.
 
+**Implementation summary:**
+
+- `object_write` — Prepends a type header (`"blob <size>\0"`, `"tree <size>\0"`, `"commit <size>\0"`) to the data, computes the SHA-256 hash of the combined bytes, checks for deduplication, creates the shard directory (`.pes/objects/XX/`), writes to a temp file, calls `fsync()`, then `rename()` atomically, and finally `fsync()`s the directory to persist the rename.
+- `object_read` — Reads the file, recomputes the SHA-256 and compares it to the filename hash for integrity verification, parses the type from the header, then returns a malloc'd copy of the data portion (after the `\0`).
+
+The atomic write pattern (write to temp → fsync → rename) ensures that a crash mid-write never leaves a partial object in the store — the rename is atomic on POSIX systems.
+
+---
+
+### Screenshot 1A — `./test_objects` passing all Phase 1 tests
+
+All three Phase 1 unit tests pass: blob storage correctly hashes and stores a blob, deduplication confirms the same content produces the same hash and is stored only once, and integrity checking detects a corrupted object by recomputing the hash.
+
+![Screenshot 1A](images/1.png)
+
+---
+
+### Screenshot 1B — `find .pes/objects -type f` showing sharded directory structure
+
+Three objects are stored under `.pes/objects/` sharded by the first two hex characters of their SHA-256 hash into subdirectories `25/`, `d5/`, and `2a/` — preventing any single directory from accumulating too many entries.
+
+![Screenshot 1B](images/2.png)
+
+---
+
+## Phase 2 — Tree Objects
+
+**Concepts:** Directory representation, recursive structures, file modes and permissions, binary serialization.
+
+**Implementation summary:**
+
+`tree_from_index` builds a complete tree hierarchy from the staged index entries:
+
+1. Loads the index and sorts all entries by path.
+2. Iterates through entries; if a path has no `/`, it is a direct file and becomes a blob entry in the current tree.
+3. If a path contains a `/`, all entries sharing the same leading directory component are grouped and recursed into a subtree via `write_tree_level()`.
+4. Each level calls `tree_serialize()` to produce the binary representation, then `object_write(OBJ_TREE, ...)` to store it, returning the root tree hash.
+
+The binary tree format per entry is: `"<octal-mode> <name>\0<32-byte-raw-hash>"`.
+
+---
+
+### Screenshot 2A — `./test_tree` passing all Phase 2 tests
+
+Both Phase 2 unit tests pass: the serialize/parse roundtrip correctly preserves all entry modes, names, and hashes (including sorting entries alphabetically), and the determinism test confirms that two trees with the same entries in different input orders produce byte-identical serializations.
+
+![Screenshot 2A](images/3.png)
+
+---
+
+### Screenshot 2B — Identifying the tree object and its raw binary format (xxd)
+
+A helper loop identifies the object types stored after a commit: one blob, one commit, and one tree object. The tree object path is identified by reading its first 5 bytes.
+
+![Screenshot 2B — Object type identification](images/4.png)
+
+The `xxd` output of the raw tree object shows the on-disk binary format: the ASCII header `tree 98\0` followed by entries in the form `100644 file1.txt\0<32 raw hash bytes>`, demonstrating how filenames and binary hashes are packed together with no separators.
+
+![Screenshot 2B — xxd of tree object](images/5.png)
+
+---
+
+## Phase 3 — The Index (Staging Area)
+
+**Concepts:** Text file format design, atomic writes, fast change detection using mtime and size metadata.
+
+**Implementation summary:**
+
+- `index_load` — Opens `.pes/index` with `fopen("r")` and reads entries line by line using `fscanf` with the format `"%o %64s %llu %u %511s"` (mode, hex-hash, mtime, size, path). If the file does not exist, initialises an empty index (not an error — first use).
+- `index_save` — Sorts a copy of the entries array by path using `qsort`, writes them to a temp file with `fopen("w")` + `fprintf`, calls `fflush` → `fsync` → `fclose`, then `rename()` atomically over the real index file.
+- `index_add` — Reads the target file into memory, calls `object_write(OBJ_BLOB, ...)` to store it, retrieves metadata via `lstat()`, then updates the existing index entry (found via `index_find`) or appends a new one, and saves with `index_save`.
+
+The text format (one entry per line: `<mode-octal> <64-hex-hash> <mtime> <size> <path>`) is intentionally human-readable. The mtime and size fields enable fast dirty-file detection without re-hashing.
+
+---
+
+### Screenshot 3A — `pes init` → `pes add file1.txt file2.txt` → `pes status`
+
+The repository is initialised, both files are staged successfully, the status output confirms them under "Staged changes" with nothing unstaged, and all other working-directory files appear as untracked (they are present but not yet added to the index).
+
+![Screenshot 3A](images/6.png)
+
+---
+
+### Screenshot 3B — `cat .pes/index` showing the text-format index
+
+The index file contains two lines, one per staged file, each with the file mode (`100644`), the 64-character SHA-256 hex hash of the file's contents, the modification timestamp in Unix seconds, the file size in bytes, and the relative path.
+
+![Screenshot 3B](images/7.png)
+
+---
+
+## Phase 4 — Commits and History
+
+**Concepts:** Linked structures on disk, reference files, atomic pointer updates, parent chains.
+
+**Implementation summary:**
+
+`commit_create` performs the following steps:
+
+1. Calls `tree_from_index()` to build and store the complete directory snapshot, obtaining the root tree hash.
+2. Attempts `head_read()` to obtain the parent commit hash — if HEAD points to a branch with no commits yet, there is no parent (`has_parent = 0`).
+3. Populates a `Commit` struct with the tree hash, optional parent hash, author string from `pes_author()`, and the current Unix timestamp from `time(NULL)`.
+4. Calls `commit_serialize()` to produce the text-format commit object, then `object_write(OBJ_COMMIT, ...)` to store it.
+5. Calls `head_update()` to atomically write the new commit hash to the current branch ref file (via temp + rename), advancing the branch pointer.
+
+The commit text format is:
 ```
-┌───────────────────────────────────────────────────────────────┐
-│                      WORKING DIRECTORY                        │
-│                  (actual files you edit)                       │
-└───────────────────────────────────────────────────────────────┘
-                              │
-                        pes add <file>
-                              ▼
-┌───────────────────────────────────────────────────────────────┐
-│                           INDEX                               │
-│                (staged changes, ready to commit)              │
-│                100644 a1b2c3... src/main.c                    │
-└───────────────────────────────────────────────────────────────┘
-                              │
-                       pes commit -m "msg"
-                              ▼
-┌───────────────────────────────────────────────────────────────┐
-│                       OBJECT STORE                            │
-│  ┌───────┐    ┌───────┐    ┌────────┐                         │
-│  │ BLOB  │◄───│ TREE  │◄───│ COMMIT │                         │
-│  │(file) │    │(dir)  │    │(snap)  │                         │
-│  └───────┘    └───────┘    └────────┘                         │
-│  Stored at: .pes/objects/XX/YYY...                            │
-└───────────────────────────────────────────────────────────────┘
-                              │
-                              ▼
-┌───────────────────────────────────────────────────────────────┐
-│                           REFS                                │
-│       .pes/refs/heads/main  →  commit hash                    │
-│       .pes/HEAD             →  "ref: refs/heads/main"         │
-└───────────────────────────────────────────────────────────────┘
+tree <64-hex>
+parent <64-hex>          ← omitted for the first commit
+author <name> <timestamp>
+committer <name> <timestamp>
+
+<message>
 ```
 
 ---
 
-## Phase 1: Object Storage Foundation
+### Screenshot 4A — `pes log` showing three commits
 
-**Filesystem Concepts:** Content-addressable storage, directory sharding, atomic writes, hashing for integrity
+Three successive commits are displayed in reverse chronological order, each showing the full 64-character SHA-256 commit hash, the author string (`PES User <PES1UG24CS541>`), a Unix timestamp, and the commit message — demonstrating the linked parent chain walking correctly from the latest commit back to the root.
 
-**Files:** `pes.h` (read), `object.c` (implement `object_write` and `object_read`)
-
-### What to Implement
-
-Open `object.c`. Two functions are marked `// TODO`:
-
-1. **`object_write`** — Stores data in the object store.
-   - Prepends a type header (`"blob <size>\0"`, `"tree <size>\0"`, or `"commit <size>\0"`)
-   - Computes SHA-256 of the full object (header + data)
-   - Writes atomically using the temp-file-then-rename pattern
-   - Shards into subdirectories by first 2 hex chars of hash
-
-2. **`object_read`** — Retrieves and verifies data from the object store.
-   - Reads the file, parses the header to extract type and size
-   - **Verifies integrity** by recomputing the hash and comparing to the filename
-   - Returns the data portion (after the `\0`)
-
-Read the detailed step-by-step comments in `object.c` before starting.
-
-### Testing
-
-```bash
-make test_objects
-./test_objects
-```
-
-The test program verifies:
-- Blob storage and retrieval (write, read back, compare)
-- Deduplication (same content → same hash → stored once)
-- Integrity checking (detects corrupted objects)
-
-**📸 Screenshot 1A:** Output of `./test_objects` showing all tests passing.
-
-**📸 Screenshot 1B:** `find .pes/objects -type f` showing the sharded directory structure.
+![Screenshot 4A](images/8.png)
 
 ---
 
-## Phase 2: Tree Objects
+### Screenshot 4B — `find .pes -type f | sort` showing object store growth
 
-**Filesystem Concepts:** Directory representation, recursive structures, file modes and permissions
+After three commits, the object store contains 12 files: HEAD, the index, the refs/heads/main pointer, and 9 content objects (3 commits + 3 trees + 3 blobs for the staged files across the three commits), all sharded into two-character subdirectories under `.pes/objects/`.
 
-**Files:** `tree.h` (read), `tree.c` (implement all TODO functions)
-
-### What to Implement
-
-Open `tree.c`. Implement the function marked `// TODO`:
-
-1. **`tree_from_index`** — Builds a tree hierarchy from the index.
-   - Handles nested paths: `"src/main.c"` must create a `src` subtree
-   - This is what `pes commit` uses to create the snapshot
-   - Writes all tree objects to the object store and returns the root hash
-
-### Testing
-
-```bash
-make test_tree
-./test_tree
-```
-
-The test program verifies:
-- Serialize → parse roundtrip preserves entries, modes, and hashes
-- Deterministic serialization (same entries in any order → identical output)
-
-**📸 Screenshot 2A:** Output of `./test_tree` showing all tests passing.
-
-**📸 Screenshot 2B:** Pick a tree object from `find .pes/objects -type f` and run `xxd .pes/objects/XX/YYY... | head -20` to show the raw binary format.
+![Screenshot 4B](images/9.png)
 
 ---
 
-## Phase 3: The Index (Staging Area)
+### Screenshot 4C — `cat .pes/HEAD` and `cat .pes/refs/heads/main`
 
-**Filesystem Concepts:** File format design, atomic writes, change detection using metadata
+`HEAD` contains `ref: refs/heads/main` (a symbolic reference, not a raw hash), and `.pes/refs/heads/main` contains the SHA-256 hash of the most recent commit — confirming the two-level indirection that allows HEAD to follow the branch pointer automatically on each new commit.
 
-**Files:** `index.h` (read), `index.c` (implement all TODO functions)
-
-### What to Implement
-
-Open `index.c`. Three functions are marked `// TODO`:
-
-1. **`index_load`** — Reads the text-based `.pes/index` file into an `Index` struct.
-   - If the file doesn't exist, initializes an empty index (this is not an error)
-   - Parses each line: `<mode> <hash-hex> <mtime> <size> <path>`
-
-2. **`index_save`** — Writes the index atomically (temp file + rename).
-   - Sorts entries by path before writing
-   - Uses `fsync()` on the temp file before renaming
-
-3. **`index_add`** — Stages a file: reads it, writes blob to object store, updates index entry.
-   - Use the provided `index_find` to check for an existing entry
-
-`index_find` , `index_status` and `index_remove` are already implemented for you — read them to understand the index data structure before starting.
-
-#### Expected Output of `pes status`
-
-```
-Staged changes:
-  staged:     hello.txt
-  staged:     src/main.c
-
-Unstaged changes:
-  modified:   README.md
-  deleted:    old_file.txt
-
-Untracked files:
-  untracked:  notes.txt
-```
-
-If a section has no entries, print the header followed by `(nothing to show)`.
-
-### Testing
-
-```bash
-make pes
-./pes init
-echo "hello" > file1.txt
-echo "world" > file2.txt
-./pes add file1.txt file2.txt
-./pes status
-cat .pes/index    # Human-readable text format
-```
-
-**📸 Screenshot 3A:** Run `./pes init`, `./pes add file1.txt file2.txt`, `./pes status` — show the output.
-
-**📸 Screenshot 3B:** `cat .pes/index` showing the text-format index with your entries.
+![Screenshot 4C](images/10.png)
 
 ---
 
-## Phase 4: Commits and History
+## Final Integration Test
 
-**Filesystem Concepts:** Linked structures on disk, reference files, atomic pointer updates
+### Screenshot — `make test-integration` (Part 1)
 
-**Files:** `commit.h` (read), `commit.c` (implement all TODO functions)
+The full `test_sequence.sh` integration test begins: the repository initialises correctly (all three PASS checks for `.pes/objects`, `.pes/refs/heads`, `.pes/HEAD`), both files are staged and confirmed via status, and the first commit is created and verified in the log.
 
-### What to Implement
-
-Open `commit.c`. One function is marked `// TODO`:
-
-1. **`commit_create`** — The main commit function:
-   - Builds a tree from the index using `tree_from_index()` (**not** from the working directory — commits snapshot the staged state)
-   - Reads current HEAD as the parent (may not exist for first commit)
-   - Gets the author string from `pes_author()` (defined in `pes.h`)
-   - Writes the commit object, then updates HEAD
-
-`commit_parse`, `commit_serialize`, `commit_walk`, `head_read`, and `head_update` are already implemented — read them to understand the commit format before writing `commit_create`.
-
-The commit text format is specified in the comment at the top of `commit.c`.
-
-### Testing
-
-```bash
-./pes init
-echo "Hello" > hello.txt
-./pes add hello.txt
-./pes commit -m "Initial commit"
-
-echo "World" >> hello.txt
-./pes add hello.txt
-./pes commit -m "Add world"
-
-echo "Goodbye" > bye.txt
-./pes add bye.txt
-./pes commit -m "Add farewell"
-
-./pes log
-```
-
-You can also run the full integration test:
-
-```bash
-make test-integration
-```
-
-**📸 Screenshot 4A:** Output of `./pes log` showing three commits with hashes, authors, timestamps, and messages.
-
-**📸 Screenshot 4B:** `find .pes -type f | sort` showing object store growth after three commits.
-
-**📸 Screenshot 4C:** `cat .pes/refs/heads/main` and `cat .pes/HEAD` showing the reference chain.
+![Integration Test Part 1](images/11.png)
 
 ---
 
-## Phase 5 & 6: Analysis-Only Questions
+### Screenshot — `make test-integration` (Part 2)
 
-The following questions cover filesystem concepts beyond the implementation scope of this lab. Answer them in writing — no code required.
+All three commits complete successfully, the full history is displayed in correct reverse order, the reference chain shows `HEAD → refs/heads/main → latest commit hash`, and the object store confirms 10 objects were created — all integration tests completed successfully.
 
-### Branching and Checkout
-
-**Q5.1:** A branch in Git is just a file in `.git/refs/heads/` containing a commit hash. Creating a branch is creating a file. Given this, how would you implement `pes checkout <branch>` — what files need to change in `.pes/`, and what must happen to the working directory? What makes this operation complex?
-
-**Q5.2:** When switching branches, the working directory must be updated to match the target branch's tree. If the user has uncommitted changes to a tracked file, and that file differs between branches, checkout must refuse. Describe how you would detect this "dirty working directory" conflict using only the index and the object store.
-
-**Q5.3:** "Detached HEAD" means HEAD contains a commit hash directly instead of a branch reference. What happens if you make commits in this state? How could a user recover those commits?
-
-### Garbage Collection and Space Reclamation
-
-**Q6.1:** Over time, the object store accumulates unreachable objects — blobs, trees, or commits that no branch points to (directly or transitively). Describe an algorithm to find and delete these objects. What data structure would you use to track "reachable" hashes efficiently? For a repository with 100,000 commits and 50 branches, estimate how many objects you'd need to visit.
-
-**Q6.2:** Why is it dangerous to run garbage collection concurrently with a commit operation? Describe a race condition where GC could delete an object that a concurrent commit is about to reference. How does Git's real GC avoid this?
+![Integration Test Part 2](images/12.png)
 
 ---
 
-## Submission Checklist
+## Analysis Questions — Phase 5 & 6
 
-### Screenshots Required
+### Q5.1 — How would you implement `pes checkout <branch>`?
 
-| Phase | ID  | What to Capture                                                 |
-| ----- | --- | --------------------------------------------------------------- |
-| 1     | 1A  | `./test_objects` output showing all tests passing               |
-| 1     | 1B  | `find .pes/objects -type f` showing sharded directory structure |
-| 2     | 2A  | `./test_tree` output showing all tests passing                  |
-| 2     | 2B  | `xxd` of a raw tree object (first 20 lines)                    |
-| 3     | 3A  | `pes init` → `pes add` → `pes status` sequence                 |
-| 3     | 3B  | `cat .pes/index` showing the text-format index                  |
-| 4     | 4A  | `pes log` output with three commits                            |
-| 4     | 4B  | `find .pes -type f \| sort` showing object growth              |
-| 4     | 4C  | `cat .pes/refs/heads/main` and `cat .pes/HEAD`                 |
-| Final | --  | Full integration test (`make test-integration`)                 |
+**What files need to change in `.pes/`:**
 
-### Code Files Required (5 files)
+1. **`.pes/HEAD`** — Updated to contain `ref: refs/heads/<branch>`, pointing to the new branch.
+2. **Working directory files** — Added, removed, or overwritten to match the target branch's tree snapshot.
 
-| File           | Description                              |
-| -------------- | ---------------------------------------- |
-| `object.c`     | Object store implementation              |
-| `tree.c`       | Tree serialization and construction      |
-| `index.c`      | Staging area implementation              |
-| `commit.c`     | Commit creation and history walking      |
+**Step-by-step algorithm:**
 
-### Analysis Questions (written answers)
+1. Read the target branch ref: open `.pes/refs/heads/<branch>` and read the commit hash.
+2. Read the commit object to extract the root tree hash.
+3. Recursively walk the target tree: for each blob entry, read the blob object and write its contents to the corresponding working directory path. Create intermediate directories as needed. Remove any tracked files that exist in the current tree but not in the target tree.
+4. Write `ref: refs/heads/<branch>\n` to `.pes/HEAD`.
 
-| Section                   | Questions        |
-| ------------------------- | ---------------- |
-| Branching (analysis-only) | Q5.1, Q5.2, Q5.3 |
-| GC (analysis-only)        | Q6.1, Q6.2       |
+**What makes this operation complex:**
 
------------
-
-## Submission Requirements
-
-**1. GitHub Repository**
-* You must submit the link to your GitHub repository via the official submission link (which will be shared by your respective faculty).
-* The repository must strictly maintain the directory structure you built throughout this lab.
-* Ensure your github repository is made `public`
-
-**2. Lab Report**
-* Your report, containing all required **screenshots** and answers to the **analysis questions**, must be placed at the **root** of your repository directory.
-* The report must be submitted as either a PDF (`report.pdf`) or a Markdown file (`README.md`).
-
-**3. Commit History (Graded Requirement)**
-* **Minimum Requirement:** You must have a minimum of **5 commits per phase** with appropriate commit messages. Submitting fewer than 5 commits for any given phase will result in a deduction of marks.
-* **Best Practices:** We highly prefer more than 5 detailed commits per phase. Granular commits that clearly show the delta in code block changes allow us to verify your step-by-step understanding of the concepts and prevent penalties <3
+- **Three-way reconciliation:** The operation must compare three states — the current HEAD tree (what was last committed), the index (what is staged), and the target branch tree (where we are going). Files must be updated, created, or deleted appropriately in each.
+- **Dirty file protection:** If a file differs between the current HEAD and the target branch, and that file has also been locally modified (detected by comparing index mtime/size against the working directory), the checkout must be refused to avoid silently overwriting the user's work.
+- **Untracked file conflicts:** If the target branch introduces a file that does not exist in the current tree but already exists as an untracked file in the working directory, the checkout must refuse rather than silently overwrite it.
+- **Atomicity:** Partially updating the working directory and then crashing leaves the repository in an inconsistent state. A robust implementation would stage all changes before applying any of them.
 
 ---
 
-## Further Reading
+### Q5.2 — How would you detect a "dirty working directory" conflict during checkout?
 
-- **Git Internals** (Pro Git book): https://git-scm.com/book/en/v2/Git-Internals-Plumbing-and-Porcelain
-- **Git from the inside out**: https://codewords.recurse.com/issues/two/git-from-the-inside-out
-- **The Git Parable**: https://tom.preston-werner.com/2009/05/19/the-git-parable.html
+The detection uses only the index and the object store — no re-hashing of working directory files is required for a fast check.
+
+**Algorithm:**
+
+1. **Identify files that differ between the current branch and the target branch:**
+   - Read the root tree of the current HEAD commit (via `head_read` → commit object → tree hash).
+   - Read the root tree of the target branch's latest commit.
+   - Walk both trees recursively; collect all paths where the blob hash differs, or where a path exists in one tree but not the other. Call this set `D` (differing paths).
+
+2. **Check if any differing path is dirty in the working directory:**
+   - For each path in `D`, look it up in the current index using `index_find`.
+   - If an index entry exists for the path, call `stat()` on the working directory file.
+   - Compare `st.st_mtime` and `st.st_size` with the stored `mtime_sec` and `size` in the index entry.
+   - If either differs, the file has been locally modified since it was last staged — this is a conflict. Refuse checkout and report the conflicting path.
+   - If the file does not exist on disk but the index entry does, the file has been deleted without staging — also a conflict.
+
+3. **Check for untracked conflicts:**
+   - For each path that exists in the target tree but not in the current tree, check whether the file already exists on disk via `access()`. If it does and it is not in the index, it is an untracked file that would be overwritten — refuse checkout.
+
+This approach is O(number of differing files) and requires no expensive re-hashing, relying instead on the metadata already stored in the index.
+
+---
+
+### Q5.3 — What is "detached HEAD" and how do you recover commits made in that state?
+
+**What detached HEAD means:**
+
+Normally, `.pes/HEAD` contains a symbolic reference: `ref: refs/heads/main`. This means HEAD points to a *branch*, and the branch pointer advances on every commit. In detached HEAD state, `.pes/HEAD` contains a raw commit hash directly (e.g., `a1b2c3d4...`). There is no branch being tracked.
+
+**What happens if you make commits in detached HEAD state:**
+
+Each new commit is created normally — the tree is built, the parent is set, and the commit object is stored. However, `head_update` writes the new hash directly back into `.pes/HEAD` (since it reads HEAD and finds no `ref:` prefix, it treats HEAD itself as the target). So the commits are stored in the object store and HEAD advances correctly *for that session*.
+
+The danger arises when you checkout a branch: HEAD is overwritten to `ref: refs/heads/<branch>`. The commits made in detached HEAD state are now **unreachable** — no branch or tag points to them. They will be deleted by the next garbage collection run.
+
+**How to recover:**
+
+1. **Before switching away**, note the current commit hash shown in HEAD: `cat .pes/HEAD`. This gives the hash of the latest detached commit.
+2. Create a new branch pointing to that commit: create the file `.pes/refs/heads/<new-branch>` containing that hash.
+3. Update `.pes/HEAD` to `ref: refs/heads/<new-branch>`.
+
+In Git, `git reflog` provides a log of every position HEAD has pointed to, making recovery possible even after switching away. PES-VCS does not implement a reflog, so recovery after switching branches requires knowing the commit hash in advance (e.g., from terminal history or a note taken before switching).
+
+---
+
+### Q6.1 — Algorithm for garbage collection (finding and deleting unreachable objects)
+
+**Algorithm: Mark-and-Sweep**
+
+**Mark phase — find all reachable objects:**
+
+1. Initialise an empty hash set `reachable` (e.g., a hash table keyed by 64-character hex strings).
+2. Enumerate all branch refs by reading every file under `.pes/refs/heads/`. Also read `.pes/HEAD` (handling both symbolic refs and detached hashes). This gives a set of starting commit hashes.
+3. For each starting commit hash, perform a depth-first traversal:
+   - Read the commit object → add its hash to `reachable`.
+   - Add the commit's tree hash to a work queue.
+   - If the commit has a parent, add the parent hash to the work queue and continue.
+4. For each tree hash in the work queue:
+   - Read the tree object → add its hash to `reachable`.
+   - For each entry: if it is a blob (`100644`/`100755`), add the blob hash to `reachable`. If it is a subtree (`040000`), add to the work queue and recurse.
+
+**Sweep phase — delete unreachable objects:**
+
+5. Walk all files under `.pes/objects/XX/YYYY...` using `opendir`/`readdir`.
+6. For each file, reconstruct its hash from `XX` + `YYYY...`.
+7. If the hash is not in `reachable`, delete the file with `unlink()`. Optionally remove empty shard directories with `rmdir()`.
+
+**Data structure:** A hash set (`unordered_set<string>` in C++, or an open-addressing hash table in C) provides O(1) average-case insert and lookup. A sorted array with binary search also works and uses less memory.
+
+**Estimate for 100,000 commits and 50 branches:**
+
+Assume an average of 20 unique blob objects and 5 tree objects per commit (many are shared between commits via deduplication). The mark phase visits:
+- 100,000 commit objects
+- Up to 100,000 × 5 = 500,000 tree objects (with heavy sharing, likely 50,000–100,000 unique trees)
+- Up to 100,000 × 20 = 2,000,000 blob references (with deduplication, likely 200,000–500,000 unique blobs)
+
+**Total objects visited (mark phase): approximately 300,000–700,000 unique objects.** The sweep phase visits every file in `.pes/objects/`, which is the same set. The dominant cost is disk I/O, not computation.
+
+---
+
+### Q6.2 — Race condition between garbage collection and a concurrent commit
+
+**The race condition:**
+
+Consider two concurrent operations — a GC run and a `pes commit`:
+
+| Time | GC process | Commit process |
+|------|-----------|----------------|
+| T1 | Begins mark phase; reads all branch refs | — |
+| T2 | Marks all reachable objects; mark phase complete | — |
+| T3 | — | Writes new blob object to `.pes/objects/` |
+| T4 | — | Writes new tree object referencing the new blob |
+| T5 | Begins sweep phase; sees new blob — **not in reachable set** | — |
+| T6 | **Deletes the new blob** | — |
+| T7 | — | Writes commit object referencing the tree |
+| T8 | — | Updates HEAD to new commit hash |
+
+**Result:** The repository now has a commit whose tree references a blob that no longer exists on disk. Any future `pes log` or checkout that tries to read that blob will fail with a "file not found" error — the repository is silently corrupted.
+
+**How Git avoids this:**
+
+1. **Grace period (`gc.pruneExpire`, default 2 weeks):** Git's GC never deletes any object whose filesystem modification time is newer than the grace period, even if it appears unreachable. Any in-progress operation will complete within seconds — far less than 2 weeks — so all newly written objects are protected by default.
+
+2. **Lock files:** Git uses `.lock` files on ref files during commit, preventing GC from reading an inconsistent ref state mid-update.
+
+3. **Loose object retention:** Objects written during `git add` (before the commit is finalised) are "loose" objects with a recent mtime. The grace period ensures GC will not touch them.
+
+4. **Two-phase deletion:** Real GC tools (like `git gc --prune=now`) are careful about ordering — they prune only objects that were already unreachable *before* the GC run started, using a timestamp recorded at the beginning of the run as the cutoff.
+
+The fundamental principle is: **never delete an object that is newer than the oldest possible in-progress write operation**, which the grace period enforces conservatively.
+
+---
+
+*Report generated for PES-VCS Lab — PES1UG24CS541*
